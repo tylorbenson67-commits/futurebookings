@@ -646,7 +646,7 @@ function serveStatic(req, res, url) {
   if (pathname === '/') pathname = '/index.html';
   const filePath = path.resolve(root, `.${pathname}`);
   const relative = path.relative(root, filePath).split(path.sep).join('/');
-  const publicFile = ['index.html', 'guides.html', 'styles.css', 'app.js', 'inventory.js', 'currencies.js', 'robots.txt', 'sitemap.xml'].includes(relative);
+  const publicFile = ['index.html', 'guides.html', 'rome.html', 'london.html', 'barcelona.html', 'amsterdam.html', 'styles.css', 'app.js', 'inventory.js', 'currencies.js', 'robots.txt', 'sitemap.xml'].includes(relative);
   const publicAsset = relative.startsWith('assets/') && !relative.includes('..') && /\.(svg|png|jpe?g|webp)$/i.test(relative);
   if ((!publicFile && !publicAsset) || filePath.startsWith(`${root}${path.sep}`) === false) throw new ApiError(404, 'Not found.');
   let stat;
