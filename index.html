@@ -3,7 +3,22 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Future is a demo travel booking experience for discovering stays, flights, and rental cars.">
+  <meta name="description" content="Discover host-listed stays, flights, and rental cars around the world with Future. Compare prices in your currency and book your next escape.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://futurebookings.onrender.com/">
+  <meta property="og:site_name" content="Future">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://futurebookings.onrender.com/">
+  <meta property="og:title" content="Future — Fresh finds for your next escape">
+  <meta property="og:description" content="Discover host-listed stays, flights, and rental cars around the world with Future.">
+  <meta property="og:image" content="https://futurebookings.onrender.com/assets/future-social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Future travel booking — fresh finds for your next escape">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Future — Fresh finds for your next escape">
+  <meta name="twitter:description" content="Discover host-listed stays, flights, and rental cars around the world with Future.">
+  <meta name="twitter:image" content="https://futurebookings.onrender.com/assets/future-social.png">
   <title>Future — Fresh finds for your next escape</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -52,17 +67,18 @@
       <nav class="main-nav" aria-label="Main navigation">
         <a href="#stays">Stays</a>
         <a href="#destinations">Destinations</a>
-        <a href="#deals">Deals</a>
+        <a href="#deals">Deals</a><a href="guides.html">Guides</a>
       </nav>
       <div class="header-actions">
         <select class="currency-button" id="currencyButton" title="Choose currency" aria-label="Currency"></select>
         <button class="button button-ghost business-button" id="businessButton" type="button">List your place</button>
         <button class="button button-ghost signin-button" id="signinButton" type="button">Sign in</button>
+        <button class="icon-button share-button" type="button" aria-label="Share Future" title="Share Future"><svg class="icon"><use href="#icon-globe"></use></svg></button>
         <button class="icon-button menu-button" id="menuButton" type="button" aria-label="Open menu" aria-expanded="false"><svg class="icon"><use href="#icon-menu"></use></svg></button>
       </div>
     </div>
     <nav class="mobile-nav container" id="mobileNav" aria-label="Mobile navigation" hidden>
-      <a href="#stays">Stays</a><a href="#destinations">Destinations</a><a href="#deals">Deals</a>
+      <a href="#stays">Stays</a><a href="#destinations">Destinations</a><a href="#deals">Deals</a><a href="guides.html">Guides</a>
     </nav>
   </header>
 
@@ -168,7 +184,7 @@
     <section class="container newsletter-section"><div><span class="newsletter-icon"><svg class="icon"><use href="#icon-mail"></use></svg></span><div><h2>Inspiration, delivered.</h2><p>Get fresh travel ideas and member-only deals in your inbox.</p></div></div><form id="newsletterForm" class="newsletter-form"><label class="sr-only" for="newsletterEmail">Email address</label><input id="newsletterEmail" type="email" placeholder="you@example.com" required><button class="button button-dark" type="submit">Keep me posted</button></form></section>
   </main>
 
-  <footer class="site-footer"><div class="container footer-inner"><a class="brand footer-brand" href="#top"><span class="brand-mark"><svg class="icon"><use href="#icon-sparkles"></use></svg></span><span>Future<span class="brand-period">.</span></span></a><p>Made for the joy of going.</p><div class="footer-links"><a href="#stays">Stays</a><a href="#destinations">Destinations</a><a href="#deals">Deals</a><a href="mailto:hello@future.example">Contact</a></div><small>Demo experience · No real bookings or payments</small></div></footer>
+  <footer class="site-footer"><div class="container footer-inner"><a class="brand footer-brand" href="#top"><span class="brand-mark"><svg class="icon"><use href="#icon-sparkles"></use></svg></span><span>Future<span class="brand-period">.</span></span></a><p>Made for the joy of going.</p><div class="footer-links"><a href="#stays">Stays</a><a href="#destinations">Destinations</a><a href="#deals">Deals</a><a href="guides.html">Guides</a><a href="#top" class="share-button">Share Future</a><a href="mailto:hello@future.example">Contact</a></div><small>Demo experience · No real bookings or payments</small></div></footer>
 
   <div class="modal-backdrop" id="modalBackdrop" hidden>
     <section class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">

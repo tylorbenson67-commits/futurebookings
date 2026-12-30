@@ -855,6 +855,29 @@ $('#currencyButton').addEventListener('change', event => {
 });
 $('#signinButton').addEventListener('click', () => state.currentUser ? openAccount() : openSignin());
 if ($('#businessButton')) $('#businessButton').addEventListener('click', openBusinessDashboard);
+$$('.share-button').forEach(button => button.addEventListener('click', async event => {
+  event.preventDefault();
+  const url = location.href.split('#')[0];
+  const shareData = {
+    title: 'Future — Fresh finds for your next escape',
+    text: 'Discover host-listed stays, flights, and rental cars around the world with Future.',
+    url
+  };
+  if (navigator.share) {
+    try {
+      await navigator.share(shareData);
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast('Future link copied — share it with a friend');
+  } catch {
+    showToast(`Share Future: ${url}`);
+  }
+}));
 $('#menuButton').addEventListener('click', () => {
   const nav = $('#mobileNav');
   const open = nav.hidden;
@@ -896,6 +919,8 @@ checkoutInput.min = localDateString(addDays(defaultCheckin, 1));
 checkoutInput.value = localDateString(defaultCheckout);
 state.checkin = checkinInput.value;
 state.checkout = checkoutInput.value;
+const requestedDestination = new URLSearchParams(location.search).get('destination');
+if (requestedDestination) destinationInput.value = requestedDestination.trim();
 populateCurrencies();
 updateFilterUI();
 updateGuestUI();

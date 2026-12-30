@@ -646,7 +646,7 @@ function serveStatic(req, res, url) {
   if (pathname === '/') pathname = '/index.html';
   const filePath = path.resolve(root, `.${pathname}`);
   const relative = path.relative(root, filePath).split(path.sep).join('/');
-  const publicFile = ['index.html', 'styles.css', 'app.js', 'inventory.js', 'currencies.js'].includes(relative);
+  const publicFile = ['index.html', 'guides.html', 'styles.css', 'app.js', 'inventory.js', 'currencies.js', 'robots.txt', 'sitemap.xml'].includes(relative);
   const publicAsset = relative.startsWith('assets/') && !relative.includes('..') && /\.(svg|png|jpe?g|webp)$/i.test(relative);
   if ((!publicFile && !publicAsset) || filePath.startsWith(`${root}${path.sep}`) === false) throw new ApiError(404, 'Not found.');
   let stat;
@@ -656,7 +656,7 @@ function serveStatic(req, res, url) {
     throw new ApiError(404, 'Not found.');
   }
   if (!stat.isFile()) throw new ApiError(404, 'Not found.');
-  const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+  const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' };
   res.writeHead(200, {
     'Content-Type': types[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
     'Content-Length': stat.size,
