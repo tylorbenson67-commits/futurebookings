@@ -9,11 +9,13 @@
     "check": "node --check server.js && node --check db.js && node --check app.js && node --check inventory.js && node --check currencies.js && node --check \"payment taker\""
   },
   "dependencies": {
-    "better-sqlite3": "12.4.1",
     "nodemailer": "^11.4.1",
     "pg": "^8.13.1"
   },
+  "devDependencies": {
+    "better-sqlite3": "12.4.1"
+  },
   "engines": {
-    "node": ">=20"
+    "node": "20.x"
   }
 }
