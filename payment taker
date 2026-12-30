@@ -1,0 +1,148 @@
+'use strict';
+
+const crypto = require('crypto');
+const currencyUtils = require('./currencies.js');
+
+const supportedCurrencies = new Set(currencyUtils.codes);
+const testCards = {
+  '4242424242424242': { brand: 'visa', outcome: 'succeeded' },
+  '5555555555554444': { brand: 'mastercard', outcome: 'succeeded' },
+  '4000000000000002': { brand: 'visa', outcome: 'card_declined' },
+  '4000000000009995': { brand: 'visa', outcome: 'insufficient_funds' }
+};
+
+class PaymentError extends Error {
+  constructor(status, message, code = 'payment_error') {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function normalizeCard(card) {
+  if (!card || typeof card !== 'object') throw new PaymentError(400, 'Card details are required.', 'card_required');
+  const number = String(card.number || '').replace(/[\s-]/g, '');
+  if (!/^\d{12,19}$/.test(number)) throw new PaymentError(400, 'Enter a valid test card number.', 'invalid_card_number');
+  const testCard = testCards[number];
+  if (!testCard) throw new PaymentError(400, 'Use a supported test card; real card payments are not enabled.', 'test_card_required');
+
+  const expMonth = Number(card.expMonth);
+  const expYear = Number(card.expYear);
+  const now = new Date();
+  const currentYear = now.getUTCFullYear();
+  const currentMonth = now.getUTCMonth() + 1;
+  if (!Number.isInteger(expMonth) || expMonth < 1 || expMonth > 12 || !Number.isInteger(expYear) || expYear < currentYear || expYear > currentYear + 30 || (expYear === currentYear && expMonth < currentMonth)) {
+    throw new PaymentError(400, 'Enter a valid future card expiry date.', 'invalid_expiry');
+  }
+  const cvc = String(card.cvc || '').trim();
+  if (!/^\d{3,4}$/.test(cvc)) throw new PaymentError(400, 'Enter a valid 3 or 4 digit security code.', 'invalid_cvc');
+  const name = typeof card.name === 'string' ? card.name.trim() : '';
+  if (!name || name.length > 120) throw new PaymentError(400, 'Enter the cardholder name.', 'invalid_cardholder');
+
+  return { brand: testCard.brand, last4: number.slice(-4), outcome: testCard.outcome };
+}
+
+function minorUnits(value, label = 'Amount') {
+  const amount = Number(value);
+  if (!Number.isSafeInteger(amount) || amount < 1) {
+    throw new PaymentError(400, `${label} must be a positive integer in minor currency units.`);
+  }
+  return amount;
+}
+
+function createPaymentService(db) {
+  function paymentDto(row) {
+    if (!row) return null;
+    return {
+      id: row.id,
+      bookingId: row.booking_id,
+      amount: row.amount,
+      currency: row.currency,
+      description: row.description,
+      status: row.status,
+      cardBrand: row.card_brand,
+      cardLast4: row.card_last4,
+      failureCode: row.failure_code,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      succeededAt: row.succeeded_at,
+      refundedAt: row.refunded_at
+    };
+  }
+
+  async function getOwnedPayment(id, userId) {
+    return db.get('SELECT * FROM payments WHERE id = ? AND user_id = ?', [id, userId]);
+  }
+
+  async function createIntent({ bookingId = null, userId, amount, currency = 'USD', description = '' }) {
+    if (!userId) throw new PaymentError(401, 'Please sign in to continue.');
+    const normalizedCurrency = String(currency || 'USD').toUpperCase();
+    if (!supportedCurrencies.has(normalizedCurrency)) throw new PaymentError(400, 'Unsupported currency.');
+    const id = crypto.randomUUID();
+    const timestamp = nowIso();
+    const cleanDescription = typeof description === 'string' ? description.trim().slice(0, 200) : '';
+    await db.run(`
+      INSERT INTO payments (id, booking_id, user_id, amount, currency, description, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'requires_payment_method', ?, ?)
+    `, [id, bookingId, userId, minorUnits(amount), normalizedCurrency, cleanDescription, timestamp, timestamp]);
+    return paymentDto(await getOwnedPayment(id, userId));
+  }
+
+  async function confirm({ id, userId, card }) {
+    const row = await getOwnedPayment(id, userId);
+    if (!row) throw new PaymentError(404, 'Payment not found.');
+    if (row.status === 'succeeded') return paymentDto(row);
+    if (row.status === 'refunded') throw new PaymentError(409, 'A refunded payment cannot be confirmed again.');
+
+    const normalized = normalizeCard(card);
+    if (normalized.outcome !== 'succeeded') {
+      await db.run("UPDATE payments SET status = 'failed', failure_code = ?, updated_at = ? WHERE id = ?", [normalized.outcome, nowIso(), id]);
+      const message = normalized.outcome === 'card_declined' ? 'The test card was declined.' : 'The test card has insufficient funds.';
+      throw new PaymentError(402, message, normalized.outcome);
+    }
+
+    const timestamp = nowIso();
+    await db.run(`
+      UPDATE payments
+      SET status = 'succeeded', card_brand = ?, card_last4 = ?, failure_code = NULL,
+          updated_at = ?, succeeded_at = COALESCE(succeeded_at, ?)
+      WHERE id = ?
+    `, [normalized.brand, normalized.last4, timestamp, timestamp, id]);
+    if (row.booking_id) await db.run("UPDATE bookings SET payment_status = 'paid' WHERE id = ?", [row.booking_id]);
+    return paymentDto(await getOwnedPayment(id, userId));
+  }
+
+  async function refund({ id, userId }) {
+    const row = await getOwnedPayment(id, userId);
+    if (!row) throw new PaymentError(404, 'Payment not found.');
+    if (row.status === 'refunded') return paymentDto(await getOwnedPayment(id, userId));
+    if (row.status !== 'succeeded') throw new PaymentError(409, 'Only a successful payment can be refunded.');
+
+    const timestamp = nowIso();
+    await db.transaction(async () => {
+      await db.run("INSERT INTO payment_refunds (id, payment_id, amount, status, created_at) VALUES (?, ?, ?, 'succeeded', ?)", [crypto.randomUUID(), id, row.amount, timestamp]);
+      await db.run("UPDATE payments SET status = 'refunded', refunded_at = ?, updated_at = ? WHERE id = ?", [timestamp, timestamp, id]);
+      if (row.booking_id) await db.run("UPDATE bookings SET payment_status = 'refunded' WHERE id = ?", [row.booking_id]);
+    });
+    return paymentDto(await getOwnedPayment(id, userId));
+  }
+
+  async function listForUser(userId) {
+    const rows = await db.all('SELECT * FROM payments WHERE user_id = ? ORDER BY created_at DESC', [userId]);
+    return rows.map(paymentDto);
+  }
+
+  return {
+    createIntent,
+    confirm,
+    refund,
+    listForUser,
+    getForUser: async (id, userId) => paymentDto(await getOwnedPayment(id, userId))
+  };
+}
+
+module.exports = { createPaymentService, PaymentError, normalizeCard };

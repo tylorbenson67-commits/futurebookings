@@ -1,0 +1,19 @@
+{
+  "name": "future",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Future travel booking website and API",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check db.js && node --check app.js && node --check inventory.js && node --check currencies.js && node --check \"payment taker\""
+  },
+  "dependencies": {
+    "better-sqlite3": "12.4.1",
+    "nodemailer": "^11.4.1",
+    "pg": "^8.13.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
