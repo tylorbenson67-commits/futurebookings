@@ -66,6 +66,7 @@ const sqliteSchema = `
     country TEXT NOT NULL,
     location TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
     image TEXT NOT NULL,
     rooms TEXT NOT NULL,
     amenities TEXT NOT NULL DEFAULT '[]',
@@ -98,6 +99,31 @@ const sqliteSchema = `
     status TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS phone_calls (
+    call_sid TEXT PRIMARY KEY,
+    from_number TEXT NOT NULL,
+    to_number TEXT NOT NULL,
+    status TEXT NOT NULL,
+    booking_reference TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS phone_messages (
+    id TEXT PRIMARY KEY,
+    call_sid TEXT NOT NULL REFERENCES phone_calls(call_sid) ON DELETE CASCADE,
+    booking_id TEXT REFERENCES bookings(id) ON DELETE SET NULL,
+    business_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    caller_number TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    recording_sid TEXT,
+    recording_url TEXT,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS phone_messages_created_idx ON phone_messages(created_at);
+  CREATE INDEX IF NOT EXISTS phone_messages_call_idx ON phone_messages(call_sid);
 `;
 
 const postgresSchema = `
@@ -160,6 +186,7 @@ const postgresSchema = `
     country TEXT NOT NULL,
     location TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
     image TEXT NOT NULL,
     rooms TEXT NOT NULL,
     amenities TEXT NOT NULL DEFAULT '[]',
@@ -192,8 +219,35 @@ const postgresSchema = `
     status TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS phone_calls (
+    call_sid TEXT PRIMARY KEY,
+    from_number TEXT NOT NULL,
+    to_number TEXT NOT NULL,
+    status TEXT NOT NULL,
+    booking_reference TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS phone_messages (
+    id TEXT PRIMARY KEY,
+    call_sid TEXT NOT NULL REFERENCES phone_calls(call_sid) ON DELETE CASCADE,
+    booking_id TEXT REFERENCES bookings(id) ON DELETE SET NULL,
+    business_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    caller_number TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    recording_sid TEXT,
+    recording_url TEXT,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS phone_messages_created_idx ON phone_messages(created_at);
+  CREATE INDEX IF NOT EXISTS phone_messages_call_idx ON phone_messages(call_sid);
   ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'customer';
   ALTER TABLE bookings ADD COLUMN IF NOT EXISTS total_minor INTEGER;
+  ALTER TABLE phone_messages ADD COLUMN IF NOT EXISTS business_id TEXT REFERENCES users(id) ON DELETE CASCADE;
+  ALTER TABLE places ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 `;
 
 function sqliteParams(params) {
@@ -246,6 +300,12 @@ class DatabaseAdapter {
     }
     if (!this.sqlite.prepare('PRAGMA table_info(bookings)').all().some(column => column.name === 'total_minor')) {
       this.sqlite.exec('ALTER TABLE bookings ADD COLUMN total_minor INTEGER');
+    }
+    if (!this.sqlite.prepare('PRAGMA table_info(phone_messages)').all().some(column => column.name === 'business_id')) {
+      this.sqlite.exec('ALTER TABLE phone_messages ADD COLUMN business_id TEXT REFERENCES users(id) ON DELETE CASCADE');
+    }
+    if (!this.sqlite.prepare('PRAGMA table_info(places)').all().some(column => column.name === 'phone')) {
+      this.sqlite.exec("ALTER TABLE places ADD COLUMN phone TEXT NOT NULL DEFAULT ''");
     }
   }
 

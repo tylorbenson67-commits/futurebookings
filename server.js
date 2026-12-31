@@ -9,9 +9,11 @@ const inventory = require('./inventory.js');
 const currencyUtils = require('./currencies.js');
 const db = require('./db.js');
 const { createPaymentService } = require('./payment taker');
+const { createPhoneService } = require('./phone-system.js');
 
 const root = __dirname;
 const paymentService = createPaymentService(db);
+const phoneService = createPhoneService(db);
 const ready = db.init();
 
 const mailer = process.env.SMTP_HOST ? nodemailer.createTransport({
@@ -100,6 +102,12 @@ async function requirePlaceManager(req) {
   return requireUser(req);
 }
 
+async function requireBusinessUser(req) {
+  const user = await requireUser(req);
+  if (user.role !== 'business') throw new ApiError(403, 'A business account is required.');
+  return user;
+}
+
 function sendJson(res, status, payload, headers = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
@@ -113,6 +121,11 @@ function sendJson(res, status, payload, headers = {}) {
 function sendText(res, status, message) {
   res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
   res.end(message);
+}
+
+function sendTwiML(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'text/xml; charset=utf-8' });
+  res.end(body);
 }
 
 function readJsonBody(req) {
@@ -137,6 +150,36 @@ function readJsonBody(req) {
   });
 }
 
+function readFormBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', chunk => {
+      body += chunk;
+      if (Buffer.byteLength(body) > 32768) {
+        reject(new ApiError(413, 'Request body is too large.'));
+        req.destroy();
+      }
+    });
+    req.on('end', () => resolve(Object.fromEntries(new URLSearchParams(body))));
+    req.on('error', reject);
+  });
+}
+
+function phoneRequestUrl(req) {
+  if (process.env.PHONE_PUBLIC_BASE_URL) return new URL(req.url, process.env.PHONE_PUBLIC_BASE_URL).toString();
+  const protocol = req.headers['x-forwarded-proto'] || 'http';
+  return `${protocol}://${req.headers.host}${req.url}`;
+}
+
+const phoneWebhookHandlers = {
+  '/api/phone/incoming': body => phoneService.incoming(body),
+  '/api/phone/menu': body => phoneService.menu(body),
+  '/api/phone/booking-reference': body => phoneService.bookingReference(body),
+  '/api/phone/booking-status': body => phoneService.bookingStatus(body),
+  '/api/phone/message': body => phoneService.message(body),
+  '/api/phone/voicemail/complete': body => phoneService.voicemailComplete(body)
+};
+
 function requiredText(value, label, maxLength = 120) {
   if (typeof value !== 'string' || !value.trim()) throw new ApiError(400, `${label} is required.`);
   const cleaned = value.trim();
@@ -156,6 +199,16 @@ function validEmail(value) {
   const email = requiredText(value, 'Email', 160).toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ApiError(400, 'Enter a valid email address.');
   return email;
+}
+
+function optionalPhone(value) {
+  const phone = optionalText(value, 'Phone number', 40);
+  if (!phone) return '';
+  const digits = phone.replace(/\D/g, '');
+  if (!/^\+?[\d\s().-]+$/.test(phone) || digits.length < 7 || digits.length > 15) {
+    throw new ApiError(400, 'Enter a valid phone number.');
+  }
+  return phone;
 }
 
 function integerValue(value, label, minimum, maximum) {
@@ -198,6 +251,7 @@ function placeInput(input) {
     country: requiredText(input.country, 'Country', 100),
     location: requiredText(input.location, 'Location', 160),
     description: optionalText(input.description, 'Description'),
+    phone: optionalPhone(input.phone),
     image,
     freeCancellation,
     amenities,
@@ -226,6 +280,7 @@ function placeDto(row) {
     country: row.country,
     location: row.location,
     description: row.description,
+    phone: row.phone || '',
     image: row.image,
     price: rooms[0] ? rooms[0].price : 0,
     rooms,
@@ -420,6 +475,14 @@ async function handleApi(req, res, url) {
   if (pathname === '/api/health' && req.method === 'GET') {
     return sendJson(res, 200, { ok: true, service: 'Future API' });
   }
+  const phoneWebhook = phoneWebhookHandlers[pathname];
+  if (phoneWebhook && req.method === 'POST') {
+    const body = await readFormBody(req);
+    if (!phoneService.validateRequest(req.headers['x-twilio-signature'], phoneRequestUrl(req), body)) {
+      throw new ApiError(403, 'Invalid phone request signature.');
+    }
+    return sendTwiML(res, 200, await phoneWebhook(body));
+  }
   if (pathname === '/api/currencies' && req.method === 'GET') {
     return sendJson(res, 200, { currencies: currencyUtils.codes, rates: currencyUtils.rates });
   }
@@ -476,12 +539,12 @@ async function handleApi(req, res, url) {
     const timestamp = nowIso();
     await db.run(`
       INSERT INTO places (
-        id, business_id, name, city, country, location, description, image,
+        id, business_id, name, city, country, location, description, phone, image,
         rooms, amenities, free_cancellation, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       id, user.id, input.name, input.city, input.country, input.location, input.description,
-      input.image, JSON.stringify(input.rooms), JSON.stringify(input.amenities),
+      input.phone, input.image, JSON.stringify(input.rooms), JSON.stringify(input.amenities),
       input.freeCancellation ? 1 : 0, timestamp, timestamp
     ]);
     return sendJson(res, 201, { place: await findPlace(id) });
@@ -494,11 +557,11 @@ async function handleApi(req, res, url) {
     if (!existing) throw new ApiError(404, 'Place not found.');
     const input = placeInput(body);
     await db.run(`
-      UPDATE places SET name = ?, city = ?, country = ?, location = ?, description = ?, image = ?,
+      UPDATE places SET name = ?, city = ?, country = ?, location = ?, description = ?, phone = ?, image = ?,
         rooms = ?, amenities = ?, free_cancellation = ?, updated_at = ?
       WHERE id = ? AND business_id = ?
     `, [
-      input.name, input.city, input.country, input.location, input.description, input.image,
+      input.name, input.city, input.country, input.location, input.description, input.phone, input.image,
       JSON.stringify(input.rooms), JSON.stringify(input.amenities), input.freeCancellation ? 1 : 0,
       nowIso(), businessPlaceMatch[1], user.id
     ]);
@@ -509,6 +572,22 @@ async function handleApi(req, res, url) {
     const result = await db.run('DELETE FROM places WHERE id = ? AND business_id = ?', [businessPlaceMatch[1], user.id]);
     if (!result.changes) throw new ApiError(404, 'Place not found.');
     return sendJson(res, 200, { ok: true });
+  }
+  if (pathname === '/api/business/phone/messages' && req.method === 'GET') {
+    const user = await requireBusinessUser(req);
+    return sendJson(res, 200, { messages: await phoneService.listMessages(user) });
+  }
+  const phoneRecordingMatch = pathname.match(/^\/api\/business\/phone\/messages\/([^/]+)\/recording$/);
+  if (phoneRecordingMatch && req.method === 'GET') {
+    const user = await requireBusinessUser(req);
+    const recording = await phoneService.getRecording(phoneRecordingMatch[1], user);
+    if (!recording) throw new ApiError(404, 'Voicemail recording not found.');
+    res.writeHead(200, {
+      'Content-Type': recording.contentType,
+      'Content-Length': recording.body.length,
+      'Cache-Control': 'private, no-cache'
+    });
+    return res.end(recording.body);
   }
   if (pathname === '/api/payments' && req.method === 'GET') {
     const user = await requireUser(req);
@@ -712,4 +791,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, calculateBooking, db, paymentService, ready };
+module.exports = { createServer, calculateBooking, db, paymentService, phoneService, ready };

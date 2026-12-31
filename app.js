@@ -67,6 +67,11 @@ function escapeHTML(value) {
   return String(value).replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]);
 }
 
+function phoneHref(phone) {
+  const value = String(phone || '').trim();
+  return `${value.startsWith('+') ? '+' : ''}${value.replace(/\D/g, '')}`;
+}
+
 function formatPrice(value) {
   return currencyUtils.format(Number(value) * currencyUtils.rates[state.currency], state.currency);
 }
@@ -195,6 +200,7 @@ function renderStayCard(stay) {
       <p class="property-kicker">${escapeHTML(stay.city)} · ${escapeHTML(stay.country)}</p>
       <h3>${escapeHTML(stay.name)}</h3>
       <p class="property-location">${icon('pin')}${escapeHTML(stay.location)}</p>
+      ${stay.phone ? `<p class="property-location"><a href="tel:${escapeHTML(phoneHref(stay.phone))}">${escapeHTML(stay.phone)}</a></p>` : ''}
       <div class="amenity-list">${amenities}</div>
       <div class="room-highlight">${tags.includes('Free cancellation') ? '<strong>Free cancellation</strong> · ' : ''}from ${formatPrice(stay.price)} / night</div>
     </div>
@@ -379,7 +385,7 @@ function openStayDetails(id) {
   const stay = stays.find(item => item.id === id);
   if (!stay) return;
   const rooms = (stay.rooms || []).map((room, index) => `<div class="room-option"><div><strong>${escapeHTML(room.name)}</strong><small>${escapeHTML(room.details)}</small><small>${escapeHTML(room.cancellation)}</small></div><div class="room-option-price"><strong>${formatPrice(room.price)}</strong><small>per night</small><button class="button button-dark" type="button" data-book-stay="${stay.id}" data-room-index="${index}">Select room</button></div></div>`).join('');
-  openModal(`<div class="detail-hero"><img src="${escapeHTML(stay.image)}" alt="${escapeHTML(stay.name)}"><div class="detail-hero-label"><span>${escapeHTML(stay.city)} · ${escapeHTML(stay.country)}</span><h2 id="modalTitle">${escapeHTML(stay.name)}</h2></div></div><div class="detail-body"><div class="detail-subline"><span>${icon('pin')} ${escapeHTML(stay.location)}</span><span>Listed by ${escapeHTML(stay.businessName || 'a business')}</span></div><p class="detail-description">${escapeHTML(stay.description)}</p><div class="detail-amenities">${(stay.amenities || []).map(amenity => `<span>${icon(amenity)}${amenityLabels[amenity]}</span>`).join('')}</div><h3>Choose your room</h3><div class="room-list">${rooms}</div><p class="modal-footnote">${icon('shield')}Pay at property or test card · No real charge</p></div>`);
+  openModal(`<div class="detail-hero"><img src="${escapeHTML(stay.image)}" alt="${escapeHTML(stay.name)}"><div class="detail-hero-label"><span>${escapeHTML(stay.city)} · ${escapeHTML(stay.country)}</span><h2 id="modalTitle">${escapeHTML(stay.name)}</h2></div></div><div class="detail-body"><div class="detail-subline"><span>${icon('pin')} ${escapeHTML(stay.location)}</span><span>Listed by ${escapeHTML(stay.businessName || 'a business')}</span></div>${stay.phone ? `<p class="detail-description"><a class="text-link" href="tel:${escapeHTML(phoneHref(stay.phone))}">Call ${escapeHTML(stay.phone)}</a></p>` : ''}<p class="detail-description">${escapeHTML(stay.description)}</p><div class="detail-amenities">${(stay.amenities || []).map(amenity => `<span>${icon(amenity)}${amenityLabels[amenity]}</span>`).join('')}</div><h3>Choose your room</h3><div class="room-list">${rooms}</div><p class="modal-footnote">${icon('shield')}Pay at property or test card · No real charge</p></div>`);
 }
 
 function openFlightDetails(id) {
@@ -456,8 +462,9 @@ function openBusinessDashboard() {
     openSignin('register', 'customer');
     return;
   }
-  openModal(`<div class="signin-content business-content"><p class="eyebrow">Host dashboard</p><h2 id="modalTitle">Your places & bookings</h2><p>List places in any city or country and manage incoming reservations.</p><h3>Your places</h3><div id="businessPlaces" class="account-bookings"><p>Loading your places...</p></div><button class="button button-dark" type="button" data-add-place>Add a place</button><h3>Incoming bookings</h3><div id="hostBookings" class="account-bookings"><p>Loading incoming bookings...</p></div><button class="button button-outline" type="button" data-logout>Sign out</button></div>`);
+  openModal(`<div class="signin-content business-content"><p class="eyebrow">Host dashboard</p><h2 id="modalTitle">Your places & bookings</h2><p>List places in any city or country and manage incoming reservations.</p><h3>Your places</h3><div id="businessPlaces" class="account-bookings"><p>Loading your places...</p></div><button class="button button-dark" type="button" data-add-place>Add a place</button><h3>Incoming bookings</h3><div id="hostBookings" class="account-bookings"><p>Loading incoming bookings...</p></div><h3>Phone messages</h3><div id="phoneMessages" class="account-bookings"><p>Loading phone messages...</p></div><button class="button button-outline" type="button" data-logout>Sign out</button></div>`);
   loadBusinessPlaces();
+  loadPhoneMessages();
 }
 
 async function loadBusinessPlaces() {
@@ -479,6 +486,26 @@ async function loadBusinessPlaces() {
   }
 }
 
+async function loadPhoneMessages() {
+  const container = $('#phoneMessages');
+  if (!container) return;
+  if (!state.currentUser || state.currentUser.role !== 'business') {
+    container.innerHTML = '<p class="account-empty">Phone messages are available to business accounts.</p>';
+    return;
+  }
+  try {
+    const data = await apiRequest('/api/business/phone/messages');
+    container.innerHTML = data.messages.length ? data.messages.map(message => {
+      const booking = message.bookingReference ? `<span>Booking: ${escapeHTML(message.bookingReference)}${message.bookingItemName ? ` · ${escapeHTML(message.bookingItemName)}` : ''}</span>` : '';
+      const audio = message.hasRecording ? `<audio controls preload="none" src="/api/business/phone/messages/${encodeURIComponent(message.id)}/recording"></audio>` : '';
+      const created = new Date(message.createdAt).toLocaleString();
+      return `<article class="account-booking phone-message"><div><strong>${message.kind === 'voicemail' ? 'Voicemail' : 'Booking message'} · ${escapeHTML(message.callerNumber)}</strong><span>${escapeHTML(created)}</span>${booking}<span>${escapeHTML(message.body || 'No message transcript')}</span>${audio}</div><span class="account-status">${escapeHTML(message.status.replace(/_/g, ' '))}</span></article>`;
+    }).join('') : '<p class="account-empty">No phone messages yet.</p>';
+  } catch (error) {
+    container.innerHTML = `<p class="account-empty">${escapeHTML(error.message)}</p>`;
+  }
+}
+
 function openPlaceForm(place = null) {
   const editing = Boolean(place);
   const room = place && place.rooms && place.rooms[0] ? place.rooms[0] : {};
@@ -489,7 +516,7 @@ function openPlaceForm(place = null) {
   const images = ['assets/santorini.svg', 'assets/paris.svg', 'assets/tokyo.svg', 'assets/bali.svg', 'assets/azure-house.svg', 'assets/norra-paris.svg', 'assets/tokyo-stacker.svg', 'assets/casa-luma.svg', 'assets/ubud-cabin.svg', 'assets/northbank-house.svg', 'assets/city-nest.svg'];
   const imageOptions = images.map(image => `<option value="${image}"${currentImage === image ? ' selected' : ''}>${image.split('/').pop()}</option>`).join('');
   const amenityOptions = Object.entries(amenityLabels).map(([amenity, label]) => `<label class="check-row"><input type="checkbox" name="amenities" value="${amenity}"${currentAmenities.includes(amenity) ? ' checked' : ''}><span>${label}</span></label>`).join('');
-  openModal(`<div class="signin-content"><p class="eyebrow">Host dashboard</p><h2 id="modalTitle">${editing ? 'Edit place' : 'Add a place'}</h2><p>Add a place anywhere in the world with clear details and pricing.</p><form id="placeForm" data-place-id="${place ? place.id : ''}"><div class="form-grid"><div class="form-field full"><label for="placeName">Place name</label><input id="placeName" name="name" value="${escapeHTML(place ? place.name : '')}" required></div><div class="form-field"><label for="placeCity">City / region</label><input id="placeCity" name="city" placeholder="e.g. Lisbon" value="${escapeHTML(place ? place.city : '')}" required></div><div class="form-field"><label for="placeCountry">Country</label><input id="placeCountry" name="country" placeholder="e.g. Portugal" value="${escapeHTML(place ? place.country : '')}" required></div><div class="form-field full"><label for="placeLocation">Location</label><input id="placeLocation" name="location" value="${escapeHTML(place ? place.location : '')}" placeholder="Neighborhood or address" required></div><div class="form-field full"><label for="placeDescription">Description</label><textarea id="placeDescription" name="description">${escapeHTML(place ? place.description : '')}</textarea></div><div class="form-field"><label for="placePrice">Nightly base price (USD)</label><input id="placePrice" name="price" type="number" min="1" max="1000000" value="${place ? place.price : 100}" required></div><div class="form-field"><label for="placeImage">Image</label><select id="placeImage" name="image">${imageOptions}</select></div><div class="form-field full"><label for="placeRoomName">Room name</label><input id="placeRoomName" name="roomName" value="${escapeHTML(room.name || '')}" required></div><div class="form-field full"><label for="placeRoomDetails">Room details</label><input id="placeRoomDetails" name="roomDetails" value="${escapeHTML(room.details || '')}" placeholder="Size, beds, and other details"></div><div class="form-field full"><span class="field-label">Amenities</span><div class="amenity-options">${amenityOptions}</div></div><div class="form-field full"><label class="check-row"><input type="checkbox" name="freeCancellation"${currentFreeCancellation ? ' checked' : ''}><span>Free cancellation</span></label></div></div><button class="button button-dark" type="submit">${editing ? 'Save changes' : 'Publish place'}</button><button class="text-link" type="button" data-business-dashboard>Back to dashboard</button></form></div>`);
+  openModal(`<div class="signin-content"><p class="eyebrow">Host dashboard</p><h2 id="modalTitle">${editing ? 'Edit place' : 'Add a place'}</h2><p>Add a place anywhere in the world with clear details and pricing.</p><form id="placeForm" data-place-id="${place ? place.id : ''}"><div class="form-grid"><div class="form-field full"><label for="placeName">Place name</label><input id="placeName" name="name" value="${escapeHTML(place ? place.name : '')}" required></div><div class="form-field"><label for="placeCity">City / region</label><input id="placeCity" name="city" placeholder="e.g. Lisbon" value="${escapeHTML(place ? place.city : '')}" required></div><div class="form-field"><label for="placeCountry">Country</label><input id="placeCountry" name="country" placeholder="e.g. Portugal" value="${escapeHTML(place ? place.country : '')}" required></div><div class="form-field full"><label for="placeLocation">Location</label><input id="placeLocation" name="location" value="${escapeHTML(place ? place.location : '')}" placeholder="Neighborhood or address" required></div><div class="form-field full"><label for="placeDescription">Description</label><textarea id="placeDescription" name="description">${escapeHTML(place ? place.description : '')}</textarea></div><div class="form-field full"><label for="placePhone">Business phone number (optional)</label><input id="placePhone" name="phone" type="tel" autocomplete="tel" placeholder="+1 555 000 0000" value="${escapeHTML(place && place.phone ? place.phone : '')}"></div><div class="form-field"><label for="placePrice">Nightly base price (USD)</label><input id="placePrice" name="price" type="number" min="1" max="1000000" value="${place ? place.price : 100}" required></div><div class="form-field"><label for="placeImage">Image</label><select id="placeImage" name="image">${imageOptions}</select></div><div class="form-field full"><label for="placeRoomName">Room name</label><input id="placeRoomName" name="roomName" value="${escapeHTML(room.name || '')}" required></div><div class="form-field full"><label for="placeRoomDetails">Room details</label><input id="placeRoomDetails" name="roomDetails" value="${escapeHTML(room.details || '')}" placeholder="Size, beds, and other details"></div><div class="form-field full"><span class="field-label">Amenities</span><div class="amenity-options">${amenityOptions}</div></div><div class="form-field full"><label class="check-row"><input type="checkbox" name="freeCancellation"${currentFreeCancellation ? ' checked' : ''}><span>Free cancellation</span></label></div></div><button class="button button-dark" type="submit">${editing ? 'Save changes' : 'Publish place'}</button><button class="text-link" type="button" data-business-dashboard>Back to dashboard</button></form></div>`);
 }
 
 async function openAccount() {
